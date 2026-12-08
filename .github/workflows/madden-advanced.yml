@@ -46,6 +46,8 @@ jobs:
           INTERVAL: ${{ inputs.interval }}
           VIDEO_ID: ${{ inputs.video_id }}
         run: python scripts/free_scout.py advanced "$INTERVAL" "$VIDEO_ID"
+      - name: Reconstruct candidate play-by-play
+        run: python scripts/play_by_play.py advanced
       - name: Upload scouting report
         uses: actions/upload-artifact@v4
         with:
