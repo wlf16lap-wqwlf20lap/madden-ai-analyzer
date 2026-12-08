@@ -1,0 +1,57 @@
+name: Madden video evidence
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: Public Twitch VOD ID
+        required: true
+        default: '2952477483'
+        type: string
+permissions:
+  contents: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Install video tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install --upgrade yt-dlp pillow
+      - name: Retrieve public VOD
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: |
+          set -euo pipefail
+          [[ "$VIDEO_ID" =~ ^[0-9]+$ ]]
+          yt-dlp --no-playlist --socket-timeout 30 --retries 2 -f 'best[height<=480]/worst' --merge-output-format mp4 -o 'vod.%(ext)s' "https://www.twitch.tv/videos/$VIDEO_ID"
+      - name: Extract timestamped evidence
+        run: |
+          set -euo pipefail
+          mkdir -p evidence/frames
+          video=$(find . -maxdepth 1 -type f -name 'vod.*' | head -n 1)
+          ffprobe -v error -show_format -show_streams -of json "$video" > evidence/metadata.json
+          ffmpeg -hide_banner -loglevel error -i "$video" -vf 'fps=1/10:start_time=0,scale=640:-2' -q:v 4 evidence/frames/frame-%05d.jpg
+          python - <<'PY'
+          from PIL import Image, ImageDraw
+          from pathlib import Path
+          frames=sorted(Path('evidence/frames').glob('*.jpg'))
+          if not frames: raise RuntimeError('No frames extracted')
+          for start in range(0,len(frames),24):
+              sheet=Image.new('RGB',(1280,12*200),'#111111')
+              draw=ImageDraw.Draw(sheet)
+              for j,p in enumerate(frames[start:start+24]):
+                  im=Image.open(p); im.thumbnail((640,176))
+                  x=(j%2)*640; y=(j//2)*200
+                  sheet.paste(im,(x,y))
+                  t=(start+j)*10
+                  draw.text((x+8,y+178),f'Approx. {t//3600:02}:{t//60%60:02}:{t%60:02}',fill='white')
+              sheet.save(f'evidence/sheet-{start//24+1:03}.jpg',quality=88)
+          PY
+      - name: Upload evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: madden-video-evidence
+          path: evidence/
+          retention-days: 3
