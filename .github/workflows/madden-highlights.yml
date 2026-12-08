@@ -19,7 +19,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install yt-dlp faster-whisper
+          python -m pip install yt-dlp faster-whisper opencv-python-headless pillow
       - name: Retrieve public broadcast
         env:
           VIDEO_ID: ${{ inputs.video_id }}
@@ -32,6 +32,8 @@ jobs:
           mkdir -p advanced
           video=$(find . -maxdepth 1 -type f -name 'vod.*' | head -n 1)
           python scripts/highlights.py "$video" advanced
+      - name: Analyze visual highlight evidence
+        run: python scripts/visual_highlights.py advanced/highlights
       - uses: actions/upload-artifact@v4
         if: always()
         with:
