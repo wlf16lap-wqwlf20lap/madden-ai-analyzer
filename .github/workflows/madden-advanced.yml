@@ -1,0 +1,54 @@
+name: Madden advanced scouting (free)
+on:
+  workflow_dispatch:
+    inputs:
+      video_id:
+        description: Public Twitch VOD ID
+        required: true
+        default: '2952477483'
+        type: string
+      interval:
+        description: Seconds between frames
+        type: choice
+        options: ['2','5','10']
+        default: '5'
+permissions:
+  contents: read
+jobs:
+  scout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install free processing tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr
+          python -m pip install --upgrade yt-dlp pillow
+      - name: Retrieve broadcast
+        env:
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: |
+          set -euo pipefail
+          [[ "$VIDEO_ID" =~ ^[0-9]+$ ]]
+          yt-dlp --no-playlist --socket-timeout 30 --retries 2 -f 'best[height<=720]/worst' --merge-output-format mp4 -o 'vod.%(ext)s' "https://www.twitch.tv/videos/$VIDEO_ID"
+      - name: Extract high resolution frames
+        env:
+          INTERVAL: ${{ inputs.interval }}
+        run: |
+          set -euo pipefail
+          mkdir -p advanced/frames
+          video=$(find . -maxdepth 1 -type f -name 'vod.*' | head -n 1)
+          ffprobe -v error -show_format -show_streams -of json "$video" > advanced/metadata.json
+          ffmpeg -hide_banner -loglevel error -i "$video" -vf "fps=1/$INTERVAL:start_time=0,scale=1280:-2" -q:v 3 advanced/frames/frame-%06d.jpg
+      - name: Build scouting evidence
+        env:
+          INTERVAL: ${{ inputs.interval }}
+          VIDEO_ID: ${{ inputs.video_id }}
+        run: python scripts/free_scout.py advanced "$INTERVAL" "$VIDEO_ID"
+      - name: Upload scouting report
+        uses: actions/upload-artifact@v4
+        with:
+          name: madden-advanced-scouting
+          path: advanced/
+          retention-days: 7
